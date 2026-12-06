@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.3 - 2026-12-06
+
 ### Fixed
 
 - Screamer 2 showed a black screen for a second and closed, with
