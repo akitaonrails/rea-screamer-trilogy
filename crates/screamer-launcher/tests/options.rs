@@ -204,6 +204,7 @@ fn screamer2() -> DiscoveredGame {
         has_genuine_dos_glide2x: true,
         has_windows_stub_glide2x: false,
         unknown: Vec::new(),
+        incomplete: None,
     }
 }
 

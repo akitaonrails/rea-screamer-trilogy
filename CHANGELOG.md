@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Fixed
+
+- Screamer 2 showed a black screen for a second and closed, with
+  `dosbox ended: exit code: 0` in `launcher.log` (rea-screamer-trilogy#2,
+  Windows 10, 0.9.2, Polish CD). The log shows the game was found in a
+  CD's `3DFX` folder. Such a folder holds Milestone's 3dfx program
+  (`S2_3DFX.EXE`) but not the installed game (no `DATA` folder, no
+  `DOS4GW.EXE`), and the game quits as soon as DOSBox starts it
+  (reproduced with 0.9.2 under Wine: the program quit after 0.4 s). Play
+  and `--check` now refuse such a folder, say what it lacks, and ask for
+  the folder the game is installed to.
+- The DOSBox program is chosen more strictly: `dosbox =` (or
+  `SCREAMER_DOSBOX`) when set, else the bundled dosbox-staging beside the
+  launcher, else a dosbox-staging on `PATH`. The launcher no longer looks
+  for a DOSBox near the game folder (GOG installs ship DOSBox 0.74 in
+  `DOSBOX\`), passes over any DOSBox that is not dosbox-staging, refuses a
+  `dosbox =` that names a missing file or another DOSBox (it used to fall
+  back silently), and warns when it is dosbox-staging without the
+  launcher's hooks. `launcher.log` and `--check` name the program and what
+  it is (`dosbox ... (the launcher's dosbox-staging, beside the launcher)`).
+
 ## 0.9.2 - 2026-11-21
 
 ### Fixed

@@ -83,6 +83,9 @@ pub struct DiscoveredGame {
     pub has_windows_stub_glide2x: bool,
     /// Executables with a known name but an unknown build, left out.
     pub unknown: Vec<UnknownExe>,
+    /// Why the folder is not an installed game (no `DATA` folder, no
+    /// `DOS4GW.EXE`): the game would quit at once, so Play refuses it.
+    pub incomplete: Option<String>,
 }
 
 /// Result of preparing a writable runtime folder for launch.
@@ -159,6 +162,7 @@ pub fn scan_game_dir(dir: &Path) -> Result<DiscoveredGame, String> {
     let (has_genuine_dos_glide2x, has_windows_stub_glide2x, glide2x_ovl_source) =
         check_glide2x_ovl(dir, &exe_dir);
     let cd = find_cd_image(dir, &exe_dir);
+    let incomplete = incomplete_install(game, &exe_dir, &executables);
 
     Ok(DiscoveredGame {
         root_dir: dir.to_path_buf(),
@@ -171,7 +175,57 @@ pub fn scan_game_dir(dir: &Path) -> Result<DiscoveredGame, String> {
         has_genuine_dos_glide2x,
         has_windows_stub_glide2x,
         unknown,
+        incomplete,
     })
+}
+
+/// The entry in `dir` named `name` ignoring case, if it exists.
+fn entry_ignoring_case(dir: &Path, name: &str) -> Option<PathBuf> {
+    fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        })
+}
+
+/// What a folder holding a known executable lacks to be an installed game.
+/// The launcher's `SCREAMER.CFG` points the game at `C:\`, its folder, for
+/// its data, and the executables start through `DOS4GW.EXE` from that
+/// folder: without them DOSBox opens, the game quits at once, and DOSBox
+/// ends with exit code 0. A CD's `3DFX` folder (the 3dfx patch, only
+/// `S2_3DFX.EXE`) is such a folder.
+fn incomplete_install(game: Game, exe_dir: &Path, executables: &[DiscoveredExe]) -> Option<String> {
+    let mut missing = Vec::new();
+    if !entry_ignoring_case(exe_dir, "DATA").is_some_and(|p| p.is_dir()) {
+        missing.push("its DATA folder");
+    }
+    let needs_dos4gw = executables.iter().any(|e| {
+        fs::read(&e.path).is_ok_and(|bytes| {
+            bytes
+                .windows(b"dos4gw.exe".len())
+                .any(|w| w.eq_ignore_ascii_case(b"dos4gw.exe"))
+        })
+    });
+    if needs_dos4gw && !entry_ignoring_case(exe_dir, "DOS4GW.EXE").is_some_and(|p| p.is_file()) {
+        missing.push("DOS4GW.EXE");
+    }
+    if missing.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = executables.iter().map(|e| e.file_name.as_str()).collect();
+    Some(format!(
+        "{} has {} but not {}, so it is not an installed copy of {} and the game would close at once. \
+         A CD's 3DFX folder holds only the 3dfx program (Milestone's 3dfx patch). Install the game \
+         from its CD first (or use the GOG release), then choose the folder it was installed to.",
+        exe_dir.display(),
+        names.join(", "),
+        missing.join(" or "),
+        game.short_title()
+    ))
 }
 
 /// The known builds in `dir`, and the files with a game executable's name
@@ -1195,75 +1249,221 @@ pub fn check_folders(game: &Path, runtime_dir: &Path, saves_dir: &Path) -> Resul
     paths::check_separate(game, saves_dir).map_err(|e| format!("Saves folder: {e}"))
 }
 
-/// Locates the `dosbox-staging` (or `dosbox`) executable to run.
-pub fn find_dosbox(explicit: Option<&Path>) -> Option<PathBuf> {
-    find_dosbox_with_hint(explicit, None)
+/// What a DOSBox program is, read from its bytes (nothing is run).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DosboxKind {
+    /// The launcher's own dosbox-staging, built with its Screamer hooks
+    /// (3dfx supersampling, frame generation, gamepad axes).
+    Bundled,
+    /// A dosbox-staging without the launcher's hooks: the game runs, the
+    /// hooked options do nothing.
+    Staging,
+    /// Not dosbox-staging (DOSBox 0.74 as GOG ships it, DOSBox-X, ...):
+    /// the generated configuration is written for dosbox-staging, and the
+    /// game may not start at all.
+    Other,
 }
 
-/// Locates the `dosbox` (or `dosbox-staging`) executable, checking `explicit`,
-/// `SCREAMER_DOSBOX`, the launcher's own directory (for the bundled `dosbox`
-/// built with `libscreamer_hooks.a`), relative `dosbox-staging/` folders next
-/// to `game_dir`, and `PATH`.
-pub fn find_dosbox_with_hint(explicit: Option<&Path>, game_dir: Option<&Path>) -> Option<PathBuf> {
-    if let Some(p) = explicit
-        && p.is_file()
-    {
-        return Some(p.to_path_buf());
+impl DosboxKind {
+    /// Reads `path` and tells which DOSBox it is: dosbox-staging carries
+    /// its project name (`DOSBOX_PROJECT_NAME`) as plain text, and the
+    /// launcher's build also reads `SCREAMER_VOODOO_SCALE`.
+    pub fn of(path: &Path) -> std::io::Result<DosboxKind> {
+        let bytes = fs::read(path)?;
+        let has = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+        Ok(if !has(b"dosbox-staging") {
+            DosboxKind::Other
+        } else if has(b"SCREAMER_VOODOO_SCALE") {
+            DosboxKind::Bundled
+        } else {
+            DosboxKind::Staging
+        })
     }
-    if let Ok(env_p) = std::env::var("SCREAMER_DOSBOX") {
-        let p = PathBuf::from(env_p);
-        if p.is_file() {
-            return Some(p);
-        }
+}
+
+/// Where the DOSBox program came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DosboxSource {
+    /// The `dosbox =` setting or `--dosbox`.
+    Setting,
+    /// `SCREAMER_DOSBOX` (set by the Linux AppImage to its bundled copy).
+    Environment,
+    /// Beside the launcher, where its release puts the bundled copy.
+    Launcher,
+    /// A `dosbox-staging` on `PATH` (development builds without a bundled
+    /// copy).
+    Path,
+}
+
+/// The DOSBox program a launch uses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DosboxChoice {
+    pub path: PathBuf,
+    pub kind: DosboxKind,
+    pub source: DosboxSource,
+}
+
+impl DosboxChoice {
+    /// The `launcher.log` line naming the program and what it is.
+    pub fn describe(&self) -> String {
+        let kind = match self.kind {
+            DosboxKind::Bundled => "the launcher's dosbox-staging",
+            DosboxKind::Staging => "dosbox-staging without the launcher's hooks",
+            DosboxKind::Other => "not dosbox-staging",
+        };
+        let source = match self.source {
+            DosboxSource::Setting => "set by dosbox =",
+            DosboxSource::Environment => "set by SCREAMER_DOSBOX",
+            DosboxSource::Launcher => "beside the launcher",
+            DosboxSource::Path => "found on PATH",
+        };
+        format!("{} ({kind}, {source})", self.path.display())
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        for cand in [
-            "dosbox",
-            "dosbox.exe",
-            "dosbox-staging",
-            "dosbox-staging/dosbox",
-            "dosbox-staging/dosbox.exe",
-        ] {
-            let p = dir.join(cand);
-            if p.is_file() {
-                return Some(p);
-            }
-        }
+
+    /// What to tell the player when the program is not the launcher's
+    /// own build (a choice is never [`DosboxKind::Other`]).
+    pub fn warning(&self) -> Option<String> {
+        (self.kind != DosboxKind::Bundled).then(|| {
+            format!(
+                "{} is dosbox-staging without the launcher's hooks: 3dfx supersampling, frame \
+                 generation, gamepad axes and rumble do nothing. Leave dosbox = empty to use the \
+                 bundled one.",
+                self.path.display()
+            )
+        })
     }
-    if let Some(mut cur) = game_dir {
-        for _ in 0..4 {
-            for rel in [
-                "dosbox-staging/dosbox",
-                "dosbox-staging/dosbox.exe",
-                "dosbox/dosbox",
-                "dosbox/dosbox.exe",
-                "DOSBOX/dosbox.exe",
-            ] {
-                let cand = cur.join(rel);
-                if cand.is_file() {
-                    return Some(cand);
-                }
-            }
-            if let Some(parent) = cur.parent() {
-                cur = parent;
+}
+
+/// The program names tried in a folder: the bundled copy is `dosbox`
+/// (`dosbox.exe`) beside the launcher.
+const DOSBOX_NAMES: &[&str] = &[
+    "dosbox",
+    "dosbox.exe",
+    "dosbox-staging",
+    "dosbox-staging.exe",
+    "dosbox-staging/dosbox",
+    "dosbox-staging/dosbox.exe",
+];
+
+/// Chooses the DOSBox to run: the one the player set (`dosbox =`,
+/// `--dosbox`, or `SCREAMER_DOSBOX`), else the bundled dosbox-staging
+/// beside the launcher, else a dosbox-staging on `PATH`.
+///
+/// Never a DOSBox found near the game: GOG installs ship DOSBox 0.74 in a
+/// `DOSBOX` folder, and the launcher's configuration is for
+/// dosbox-staging. Only dosbox-staging is ever used: one the player set
+/// that is another DOSBox is refused with the reason, and others are
+/// passed over; [`DosboxChoice::warning`] says when the program is
+/// dosbox-staging without the launcher's hooks.
+pub fn choose_dosbox(
+    explicit: Option<&Path>,
+    env: Option<&Path>,
+    launcher_dir: Option<&Path>,
+    path_dirs: &[PathBuf],
+) -> Result<DosboxChoice, String> {
+    let set = |path: &Path, source| -> Result<DosboxChoice, String> {
+        if !path.is_file() {
+            let what = if source == DosboxSource::Setting {
+                "dosbox ="
             } else {
-                break;
-            }
+                "SCREAMER_DOSBOX"
+            };
+            return Err(format!(
+                "{what} names {}, which is not a file. Fix it, or leave it empty to use the bundled dosbox-staging.",
+                path.display()
+            ));
         }
+        let kind = DosboxKind::of(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if kind == DosboxKind::Other {
+            return Err(format!(
+                "{} is not dosbox-staging (it may be the DOSBox 0.74 GOG ships, or DOSBox-X). The \
+                 launcher writes its settings for dosbox-staging, and with another DOSBox the game \
+                 closes at once or misbehaves. Leave dosbox = empty to use the bundled one.",
+                path.display()
+            ));
+        }
+        Ok(DosboxChoice {
+            path: path.to_path_buf(),
+            kind,
+            source,
+        })
+    };
+    if let Some(p) = explicit {
+        return set(p, DosboxSource::Setting);
     }
-    if let Ok(path_var) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            for cand in ["dosbox-staging", "dosbox", "dosbox.exe"] {
-                let p = dir.join(cand);
-                if p.is_file() {
-                    return Some(p);
+    if let Some(p) = env {
+        return set(p, DosboxSource::Environment);
+    }
+
+    let mut passed_over = Vec::new();
+    let mut staging_in = |dir: &Path, names: &[&str], source| {
+        for name in names {
+            let p = dir.join(name);
+            if !p.is_file() {
+                continue;
+            }
+            match DosboxKind::of(&p) {
+                Ok(DosboxKind::Other) | Err(_) => passed_over.push(p),
+                Ok(kind) => {
+                    return Some(DosboxChoice {
+                        path: p,
+                        kind,
+                        source,
+                    });
                 }
             }
         }
+        None
+    };
+    if let Some(dir) = launcher_dir
+        && let Some(found) = staging_in(dir, DOSBOX_NAMES, DosboxSource::Launcher)
+    {
+        return Ok(found);
     }
-    None
+    for dir in path_dirs {
+        if let Some(found) = staging_in(
+            dir,
+            &[
+                "dosbox-staging",
+                "dosbox-staging.exe",
+                "dosbox",
+                "dosbox.exe",
+            ],
+            DosboxSource::Path,
+        ) {
+            return Ok(found);
+        }
+    }
+    let mut message = String::from(
+        "Could not find the bundled dosbox-staging beside the launcher. Unpack the whole \
+         launcher archive into a folder of its own (dosbox.exe and its DLLs next to \
+         ScreamerLauncher.exe), or set dosbox = to a dosbox-staging program.",
+    );
+    if !passed_over.is_empty() {
+        let names: Vec<String> = passed_over
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect();
+        message.push_str(&format!(
+            " Passed over (not dosbox-staging): {}.",
+            names.join(", ")
+        ));
+    }
+    Err(message)
+}
+
+/// [`choose_dosbox`] for this process: `SCREAMER_DOSBOX`, the launcher's
+/// own folder and `PATH`.
+pub fn find_dosbox(explicit: Option<&Path>) -> Result<DosboxChoice, String> {
+    let env = std::env::var_os("SCREAMER_DOSBOX")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let exe = std::env::current_exe().ok();
+    let launcher_dir = exe.as_deref().and_then(Path::parent);
+    let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    choose_dosbox(explicit, env.as_deref(), launcher_dir, &path_dirs)
 }
 
 #[cfg(test)]
@@ -2059,5 +2259,150 @@ mod tests {
         for d in [game, rt] {
             fs::remove_dir_all(d).unwrap();
         }
+    }
+
+    /// A fake DOSBox program: `marks` are the texts it carries.
+    fn fake_dosbox(path: &Path, marks: &[&str]) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut bytes = b"MZ\0\0 some program ".to_vec();
+        for mark in marks {
+            bytes.extend_from_slice(mark.as_bytes());
+            bytes.push(0);
+        }
+        fs::write(path, bytes).unwrap();
+    }
+
+    const BUNDLED: &[&str] = &["dosbox-staging", "SCREAMER_VOODOO_SCALE"];
+    const STAGING: &[&str] = &["dosbox-staging"];
+    const GOG_074: &[&str] = &["DOSBox version 0.74"];
+
+    /// rea-screamer-trilogy#2: the launcher ran a dosbox.exe that was not
+    /// its own. Only dosbox-staging is ever chosen, the bundled one first,
+    /// and never a DOSBox found near the game (GOG's `DOSBOX\dosbox.exe`
+    /// is DOSBox 0.74).
+    #[test]
+    fn the_bundled_dosbox_staging_is_chosen() {
+        let root = temp("choose-dosbox");
+        let launcher = root.join("launcher");
+        let on_path = root.join("bin");
+        fake_dosbox(&launcher.join("dosbox.exe"), BUNDLED);
+        fake_dosbox(&on_path.join("dosbox-staging"), STAGING);
+        let path_dirs = vec![on_path.clone()];
+
+        let chosen = choose_dosbox(None, None, Some(&launcher), &path_dirs).unwrap();
+        assert_eq!(chosen.path, launcher.join("dosbox.exe"));
+        assert_eq!(chosen.kind, DosboxKind::Bundled);
+        assert_eq!(chosen.source, DosboxSource::Launcher);
+        assert_eq!(chosen.warning(), None);
+        assert!(chosen.describe().contains("the launcher's dosbox-staging"));
+
+        // A DOSBox 0.74 beside the launcher (unpacked into an old DOSBox
+        // folder) is passed over for a dosbox-staging on PATH...
+        fake_dosbox(&launcher.join("dosbox.exe"), GOG_074);
+        let chosen = choose_dosbox(None, None, Some(&launcher), &path_dirs).unwrap();
+        assert_eq!(chosen.path, on_path.join("dosbox-staging"));
+        assert_eq!(chosen.kind, DosboxKind::Staging);
+        assert!(
+            chosen
+                .warning()
+                .unwrap()
+                .contains("without the launcher's hooks")
+        );
+
+        // ...and with none, the error says what was passed over.
+        let err = choose_dosbox(None, None, Some(&launcher), &[]).unwrap_err();
+        assert!(err.contains("Unpack the whole launcher archive"), "{err}");
+        assert!(
+            err.contains("dosbox.exe") && err.contains("Passed over"),
+            "{err}"
+        );
+
+        // A DOSBox in or around the game folder is never looked at.
+        let game = root.join("Gry").join("Screamer");
+        fake_dosbox(&game.join("dosbox.exe"), STAGING);
+        fake_dosbox(&game.join("DOSBOX").join("dosbox.exe"), GOG_074);
+        let empty = root.join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert!(choose_dosbox(None, None, Some(&empty), &[]).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// `dosbox =` (and `SCREAMER_DOSBOX`) win over the bundled copy when
+    /// they name dosbox-staging; another DOSBox or a missing file is
+    /// refused with the reason instead of quietly running something else.
+    #[test]
+    fn a_dosbox_the_player_set_must_be_dosbox_staging() {
+        let root = temp("explicit-dosbox");
+        let launcher = root.join("launcher");
+        fake_dosbox(&launcher.join("dosbox.exe"), BUNDLED);
+        let mine = root.join("my").join("dosbox.exe");
+        fake_dosbox(&mine, STAGING);
+
+        let chosen = choose_dosbox(Some(&mine), None, Some(&launcher), &[]).unwrap();
+        assert_eq!(
+            (chosen.path.as_path(), chosen.source),
+            (mine.as_path(), DosboxSource::Setting)
+        );
+        assert!(chosen.warning().is_some());
+        let chosen = choose_dosbox(None, Some(&mine), Some(&launcher), &[]).unwrap();
+        assert_eq!(chosen.source, DosboxSource::Environment);
+
+        fake_dosbox(&mine, GOG_074);
+        let err = choose_dosbox(Some(&mine), None, Some(&launcher), &[]).unwrap_err();
+        assert!(err.contains("is not dosbox-staging"), "{err}");
+        let err = choose_dosbox(None, Some(&mine), Some(&launcher), &[]).unwrap_err();
+        assert!(err.contains("is not dosbox-staging"), "{err}");
+
+        let typo = root.join("my").join("dosbx.exe");
+        let err = choose_dosbox(Some(&typo), None, Some(&launcher), &[]).unwrap_err();
+        assert!(
+            err.contains("dosbox =") && err.contains("not a file"),
+            "{err}"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// rea-screamer-trilogy#2: a CD's 3DFX folder holds only `S2_3DFX.EXE`
+    /// (the 3dfx patch). It has no DATA folder or DOS4GW.EXE, so DOSBox
+    /// opened, the game quit at once and DOSBox ended with code 0. It is
+    /// now refused with the reason.
+    #[test]
+    fn a_cd_patch_folder_is_not_an_installed_game() {
+        let root = temp("patch-folder");
+        let cd_3dfx = root.join("CD").join("3DFX");
+        fs::create_dir_all(&cd_3dfx).unwrap();
+        let exe_path = cd_3dfx.join("S2_3DFX.EXE");
+        fs::write(&exe_path, b"MZ stub: needs dos4gw.exe and DOS4GPATH").unwrap();
+        let edition = edition::EDITIONS
+            .iter()
+            .find(|e| e.exe_name == "S2_3DFX.EXE")
+            .unwrap();
+        let exes = vec![DiscoveredExe {
+            path: exe_path.clone(),
+            file_name: "S2_3DFX.EXE".into(),
+            edition,
+            sha256: edition.sha256,
+        }];
+        let note = incomplete_install(Game::Screamer2, &cd_3dfx, &exes).unwrap();
+        assert!(note.contains("its DATA folder or DOS4GW.EXE"), "{note}");
+        assert!(
+            note.contains("S2_3DFX.EXE") && note.contains("Install the game"),
+            "{note}"
+        );
+
+        // An installed game (any case) is complete.
+        fs::create_dir_all(cd_3dfx.join("data")).unwrap();
+        assert!(
+            incomplete_install(Game::Screamer2, &cd_3dfx, &exes)
+                .unwrap()
+                .contains("DOS4GW.EXE")
+        );
+        fs::write(cd_3dfx.join("dos4gw.exe"), b"extender").unwrap();
+        assert_eq!(incomplete_install(Game::Screamer2, &cd_3dfx, &exes), None);
+        // A program bound to its extender needs no DOS4GW.EXE.
+        fs::remove_file(cd_3dfx.join("dos4gw.exe")).unwrap();
+        fs::write(&exe_path, b"MZ bound").unwrap();
+        assert_eq!(incomplete_install(Game::Screamer2, &cd_3dfx, &exes), None);
+        fs::remove_dir_all(root).unwrap();
     }
 }

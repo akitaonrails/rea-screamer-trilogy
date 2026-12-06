@@ -558,6 +558,15 @@ fn run_check(
         "Hardware:   {} · Display {}×{} @ {} Hz",
         machine.gpu_name, machine.display_res.0, machine.display_res.1, machine.refresh_hz
     ));
+    match runtime::find_dosbox(settings.dosbox.as_deref()) {
+        Ok(choice) => {
+            say(format!("DOSBox:     {}", choice.describe()));
+            if let Some(warning) = choice.warning() {
+                warn(&warning);
+            }
+        }
+        Err(e) => warn(&e),
+    }
     say(format!(
         "Settings:   renderer={}, widescreen={}, filter={}, frame generation={}, vsync={}",
         settings.renderer_choice().key(),
@@ -603,6 +612,9 @@ fn run_check(
         }
         if let Some(note) = &disc.cd_warning {
             warn(note);
+        }
+        if let Some(note) = &disc.incomplete {
+            return Err(note.clone());
         }
         if disc.has_genuine_dos_glide2x {
             say("Glide OVL:  Genuine DOS 3dfx GLIDE2X.OVL detected".into());
@@ -664,6 +676,9 @@ fn launch_game(settings: &Settings, says: Audience) -> Result<ExitCode, String> 
     for stranger in &disc.unknown {
         warn(&stranger.message());
     }
+    if let Some(note) = &disc.incomplete {
+        return Err(note.clone());
+    }
     let slug = disc.game.slug();
     let runtime_dir = settings
         .runtime
@@ -699,13 +714,11 @@ fn launch_game(settings: &Settings, says: Audience) -> Result<ExitCode, String> 
     }
     let settings = &settings;
 
-    let dosbox =
-        runtime::find_dosbox_with_hint(settings.dosbox.as_deref(), Some(game_dir)).ok_or_else(
-            || {
-                "Could not find bundled dosbox (or dosbox-staging). Run ./scripts/build-dosbox.sh or pass --dosbox <path>."
-                    .to_string()
-            },
-        )?;
+    let dosbox_choice = runtime::find_dosbox(settings.dosbox.as_deref())?;
+    if let Some(warning) = dosbox_choice.warning() {
+        warn(&warning);
+    }
+    let dosbox = dosbox_choice.path.clone();
     // A launcher that was killed released the instance and the runtime
     // lock, but its DOSBox may still run the game: never copy under it.
     #[cfg(windows)]
@@ -759,7 +772,7 @@ fn launch_game(settings: &Settings, says: Audience) -> Result<ExitCode, String> 
         prepared.selected_exe,
         prepared.runtime_dir.display(),
         saves_dir.display(),
-        dosbox.display()
+        dosbox_choice.describe()
     ));
     log.info(&format!("dosbox args: {}", plan.dosbox_args.join(" ")));
     log.info(&format!(

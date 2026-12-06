@@ -44,8 +44,10 @@ This project contains no game files: you need your own copy of the games.
 ## What you need
 
 - Your copy of **Screamer**, **Screamer 2** or **Screamer Rally**, or all
-  three: the GOG releases or the original CDs. One game's folder works,
-  and so does a folder holding the three games' folders.
+  three: the GOG releases or a copy installed from the original CD (the
+  folder with the game's `DATA` folder and `DOS4GW.EXE`; a CD's own
+  folders hold only part of it). One game's folder works, and so does a
+  folder holding the three games' folders.
 - Nothing else: the launcher brings its own DOSBox.
 
 The launcher recognises each game's programs (`STARTH.EXE`,
@@ -183,7 +185,7 @@ option, commented out.
 | `game` / `--game` | Play: Game folder | a folder | `SCREAMER_GAME_DIR`, else none | The folder with your game, or with two or three of them. Only read. |
 | `saves` / `--saves` | Play: Saves folder | a folder | the launcher's saves folder | Where your saves, choices and replays are kept between sessions. |
 | `runtime` / `--runtime` | (file and flag only) | a folder | the launcher's runtime folder | Where the launcher keeps its private copy of the game. |
-| `dosbox` / `--dosbox` | (file and flag only) | a dosbox-staging program | the bundled one | Runs the game with another DOSBox. |
+| `dosbox` / `--dosbox` | (file and flag only) | a dosbox-staging program | the bundled one | Runs the game with another dosbox-staging (any other DOSBox is refused). |
 | `look` / `--look` | Play: Look | `original`, `enhanced`, `steam_deck` | none (the first run saves the recommended one) | Sets every picture option below at once, as the look cards do. Picture options set after it win; `--look` replaces the saved picture for one run. |
 | `renderer` / `--renderer` | Picture: Renderer | `auto`, `3dfx`, `svga16`, `svga8`, `vga` | `auto` | Which of the game's graphics programs runs; Auto picks the best one the game has. |
 | `resolution` / `--resolution` | Picture: Display | `WIDTHxHEIGHT`, `fullscreen`, `original` (4:3, 1280×960) | 1920×1080 | The window size. |
@@ -250,6 +252,18 @@ of it too.
 - **"No Screamer, Screamer 2 or Screamer Rally in this folder."** Pick
   the folder that holds the game's programs (`STARTH.EXE`, `S2_3DFX.EXE`,
   `STRT3FX.EXE`), or the folder above the three games' folders.
+- **"… is not an installed copy of …"**, or the screen goes black and
+  the game closes. The folder has a game's program but not the rest of
+  the installed game (its `DATA` folder, `DOS4GW.EXE`). A CD's `3DFX`
+  folder is such a folder: it holds only Milestone's 3dfx program. Install
+  the game from its CD (in DOSBox, or on an old PC) or use the GOG
+  release, and choose the folder it was installed to; keep the CD image
+  in that folder or a folder inside it.
+- **"… is not dosbox-staging"**, or **"Could not find the bundled
+  dosbox-staging"**. Unpack the whole launcher archive into a folder of
+  its own, so `dosbox.exe` and its DLLs sit next to
+  `ScreamerLauncher.exe`, and leave `dosbox =` empty. `launcher.log`
+  names the DOSBox each run used and what it is.
 - **The game says "PLEASE INSERT … DISK".** The launcher found no usable
   CD image. It looks for one next to the game's programs, in the game
   folder, and in every folder directly inside either of them: a `.cue`
