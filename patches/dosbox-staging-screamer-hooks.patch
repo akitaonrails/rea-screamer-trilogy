@@ -1183,7 +1183,7 @@ index 9f2f627..3c30131 100755
 +        ntldd -R "${pkg_dir}/dosbox.exe" \
 +            | sed -e 's/^[[:blank:]]*//g' \
 +            | cut -d ' ' -f 3 \
-+            | grep -E -i '(mingw|clang)(32|64)' \
++            | grep -E -i '(mingw|clang|ucrt)(32|64)' \
 +            | sed -e 's|\\|/|g' \
 +            | {
 +                copy_status=0

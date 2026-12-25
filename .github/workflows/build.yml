@@ -101,24 +101,24 @@ jobs:
           submodules: recursive
       - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             git
-            mingw-w64-x86_64-binutils
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-lld
-            mingw-w64-x86_64-meson
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-ntldd
-            mingw-w64-x86_64-opusfile
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-rust
-            mingw-w64-x86_64-SDL2
-            mingw-w64-x86_64-speexdsp
-            mingw-w64-x86_64-libpng
-            mingw-w64-x86_64-zlib
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-lld
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-ntldd
+            mingw-w64-ucrt-x86_64-opusfile
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-speexdsp
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-zlib
             zip
       - name: Build launcher and bundled DOSBox
         run: |
@@ -151,7 +151,7 @@ jobs:
             ntldd -R "$package/ScreamerLauncher.exe" \
               | sed -e 's/^[[:blank:]]*//g' \
               | cut -d ' ' -f 3 \
-              | grep -E -i '(mingw|clang)(32|64)' \
+              | grep -E -i '(mingw|clang|ucrt)(32|64)' \
               | sed -e 's|\\|/|g' \
               | {
                   copy_status=0
@@ -164,6 +164,7 @@ jobs:
           # The shipped programs, not only the cross-build: every import
           # must belong to an import descriptor (GNU ld 2.47 leaves some out).
           sh sdk/packaging/check-imports.sh "$package"/*.exe "$package"/*.dll
+          "$package/ScreamerLauncher.exe" --help > /dev/null
           # build.rs embeds version information, icon and manifest (to avoid
           # antivirus false positives); windres is MSYS2's resource compiler.
           resources="$(windres -i "$package/ScreamerLauncher.exe" -O rc)"
