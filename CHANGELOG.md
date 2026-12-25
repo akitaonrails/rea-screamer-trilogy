@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+- Added a **Fullscreen** switch (`fullscreen` / `--fullscreen`, default
+  `off`) and **1440p** (`2560×1440`) and **4K** (`3840×2160`) window size
+  choices in **Picture → Display**; older `resolution = fullscreen` files
+  and `--resolution fullscreen` flags continue to turn fullscreen on
+  ([#3](https://github.com/akitaonrails/rea-screamer-trilogy/issues/3)).
+
+### Fixed
+
+- Linux (`screamer-play` and the AppImage): playing with **Fullscreen** off
+  now skips `gamescope -f` and opens a resizable desktop window at the
+  chosen **Display** size even when `gamescope` is installed on the host
+  ([#3](https://github.com/akitaonrails/rea-screamer-trilogy/issues/3)).
+
 ## 0.9.3 - 2026-12-06
 
 ### Fixed

@@ -17,10 +17,11 @@ chmod +x ScreamerLauncher-v<version>-x86_64.AppImage
 It contains the launcher, the bundled DOSBox, `screamer-play` (with
 `rea-play.sh`, the shared play library it uses) and the libraries they
 need. The settings window opens: pick your game folder, choose a game and
-a look, and press **Play**. If
+a look, and press **Play**. When **Fullscreen** is off (the default), the
+game opens in a resizable DOSBox desktop window at the chosen **Display**
+size; when **Fullscreen** is on and
 [gamescope](https://github.com/ValveSoftware/gamescope) is installed, the
-game runs in it at the chosen size, scaled to the screen; otherwise in a
-plain DOSBox window.
+game runs in gamescope at the chosen size, scaled to the screen.
 
 ## The zip
 
@@ -64,15 +65,17 @@ real games yet.
 
 `screamer-play` reads these keys from `launcher.cfg` itself:
 
-- `resolution`: the game's size in gamescope: `WIDTHxHEIGHT`,
-  `fullscreen` (the screen's size, from `xrandr`; set `SCREAMER_SCREEN`
-  to override it) or `original` (a 1920×1080 gamescope screen for the
-  1280×960 window).
-- `scaler`: gamescope's filter: `fsr` (default), `nearest`, `pixel` or
-  `linear` (anything else is `fsr`).
+- `fullscreen`: `off` (default, plays in a desktop window without starting
+  gamescope) or `on` (fills the screen, using gamescope when installed).
+- `resolution`: the window size, or with `fullscreen = on` the game's size
+  in gamescope: `WIDTHxHEIGHT`, `original` (a 1920×1080 gamescope screen for
+  the 1280×960 picture), or legacy `fullscreen` (turns fullscreen on at the
+  screen's size, from `xrandr`; set `SCREAMER_SCREEN` to override it).
+- `scaler`: gamescope's filter when `fullscreen = on`: `fsr` (default),
+  `nearest`, `pixel` or `linear` (anything else is `fsr`).
 
-`--resolution`, `--look` and `--scaler` after `--play` override them for
-that run only; `launcher.cfg` is not changed. gamescope's size follows the
+`--fullscreen`, `--resolution`, `--look` and `--scaler` after `--play`
+override them for that run only; `launcher.cfg` is not changed. gamescope's size follows the
 look as the launcher reads it (`REA_LOOK_SIZES`): Steam Deck is 1280×800,
 Enhanced and Original 1920×1080, unless a `resolution` says otherwise.
 

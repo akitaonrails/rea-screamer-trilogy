@@ -13,6 +13,7 @@ use crate::edition::Game;
 pub struct Picture {
     pub renderer: RendererChoice,
     pub resolution: Option<(u32, u32)>,
+    pub fullscreen: bool,
     pub widescreen: bool,
     pub extended_draw_distance: bool,
     pub texture_filter: TextureFilter,
@@ -24,6 +25,7 @@ impl Picture {
     pub const ORIGINAL: Picture = Picture {
         renderer: RendererChoice::Auto,
         resolution: None,
+        fullscreen: false,
         widescreen: false,
         extended_draw_distance: false,
         texture_filter: TextureFilter::Original,
@@ -35,6 +37,7 @@ impl Picture {
         Picture {
             renderer: RendererChoice::Auto,
             resolution: Some((1920, 1080)),
+            fullscreen: false,
             widescreen: true,
             extended_draw_distance: true,
             // The games render low-resolution pixel art and pre-filtered textures.
@@ -49,6 +52,7 @@ impl Picture {
     pub const STEAM_DECK: Picture = Picture {
         renderer: RendererChoice::Auto,
         resolution: Some(STEAM_DECK_SCREEN),
+        fullscreen: false,
         widescreen: true,
         extended_draw_distance: true,
         texture_filter: TextureFilter::Sharp,
@@ -203,7 +207,7 @@ pub fn physical_size(points: (f32, f32), native: f32) -> (u32, u32) {
 }
 
 /// The race sizes offered in the Picture tab. A size saved in
-/// `launcher.cfg` that is not one of them (e.g. 2560x1440) gets its own chip,
+/// `launcher.cfg` that is not one of them (e.g. 3440x1440) gets its own chip,
 /// so it shows as selected and is kept when saving.
 pub fn resolutions(
     screen: Option<(u32, u32)>,
@@ -214,15 +218,22 @@ pub fn resolutions(
         (Some((1280, 720)), "720p".to_string()),
         (Some((1600, 900)), "900p".to_string()),
         (Some((1920, 1080)), "1080p".to_string()),
+        (Some((2560, 1440)), "1440p".to_string()),
+        (Some((3840, 2160)), "4K".to_string()),
     ];
     if screen.and_then(landscape) == Some(STEAM_DECK_SCREEN) {
-        out.push((Some(STEAM_DECK_SCREEN), "Steam Deck".to_string()));
+        out.insert(2, (Some(STEAM_DECK_SCREEN), "Steam Deck".to_string()));
     }
-    out.push((Some(config::FULLSCREEN), "Fullscreen".to_string()));
     if let Some((w, h)) = current
+        && (w, h) != config::FULLSCREEN
         && !out.iter().any(|(r, _)| *r == current)
     {
-        out.insert(out.len() - 1, (current, format!("{w}×{h}")));
+        let area = u64::from(w) * u64::from(h);
+        let at = out[1..]
+            .iter()
+            .position(|(r, _)| r.is_some_and(|(rw, rh)| u64::from(rw) * u64::from(rh) > area))
+            .map_or(out.len(), |i| i + 1);
+        out.insert(at, (current, format!("{w}×{h}")));
     }
     out
 }
@@ -241,15 +252,17 @@ impl Form {
         if !renderer.is_supported_for(which, true) {
             renderer = RendererChoice::Auto;
         }
-        let resolution =
-            if s.resolution.is_none() && screen.and_then(landscape) == Some(STEAM_DECK_SCREEN) {
-                Some(STEAM_DECK_SCREEN)
-            } else {
-                s.race_resolution()
-            };
+        let resolution = if s.resolution == Some(config::FULLSCREEN) {
+            Some((1920, 1080))
+        } else if s.resolution.is_none() && screen.and_then(landscape) == Some(STEAM_DECK_SCREEN) {
+            Some(STEAM_DECK_SCREEN)
+        } else {
+            s.race_resolution()
+        };
         let picture = Picture {
             renderer,
             resolution,
+            fullscreen: s.fullscreen_enabled(),
             widescreen: s.widescreen_enabled(),
             extended_draw_distance: s.extended_draw_distance_enabled(),
             texture_filter: s.effective_filter(),
@@ -349,6 +362,7 @@ impl Form {
             dosbox: None,
             renderer: Some(p.renderer),
             resolution: Some(p.resolution.unwrap_or(config::ORIGINAL)),
+            fullscreen: Some(p.fullscreen),
             widescreen: Some(p.widescreen),
             extended_draw_distance: Some(p.extended_draw_distance),
             frame_generation: Some(p.frame_generation),
@@ -378,6 +392,7 @@ pub const WINDOW_KEYS: &[&str] = &[
     "look",
     "renderer",
     "resolution",
+    "fullscreen",
     "widescreen",
     "extended_draw_distance",
     "frame_generation",
@@ -475,12 +490,19 @@ mod tests {
     #[test]
     fn a_saved_custom_size_gets_its_own_chip() {
         let plain = resolutions(None, Some((1920, 1080)));
-        assert_eq!(plain.len(), 5);
-        let custom = resolutions(None, Some((2560, 1440)));
-        assert_eq!(custom.len(), 6);
-        assert_eq!(custom[4], (Some((2560, 1440)), "2560×1440".to_string()));
-        assert_eq!(custom[5].0, Some(config::FULLSCREEN));
-        assert_eq!(resolutions(None, None).len(), 5);
+        assert_eq!(plain.len(), 6);
+        assert_eq!(plain[4], (Some((2560, 1440)), "1440p".to_string()));
+        assert_eq!(plain[5], (Some((3840, 2160)), "4K".to_string()));
+        let custom = resolutions(None, Some((3440, 1440)));
+        assert_eq!(custom.len(), 7);
+        assert_eq!(custom[5], (Some((3440, 1440)), "3440×1440".to_string()));
+        assert_eq!(custom[6], (Some((3840, 2160)), "4K".to_string()));
+        assert_eq!(resolutions(None, None).len(), 6);
+
+        // Legacy `resolution = fullscreen` maps to Fullscreen On with 1080p selected.
+        let legacy = form("resolution = fullscreen\n");
+        assert!(legacy.picture.fullscreen);
+        assert_eq!(legacy.picture.resolution, Some((1920, 1080)));
     }
 
     #[test]

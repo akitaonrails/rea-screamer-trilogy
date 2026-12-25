@@ -239,6 +239,7 @@ enum Row {
     Display,
     Shader,
     Scaler,
+    Fullscreen,
     Widescreen,
     DrawDistance,
     Vsync,
@@ -392,6 +393,7 @@ impl Window {
                     rows.push(Row::Scaler);
                 }
                 rows.extend([
+                    Row::Fullscreen,
                     Row::Widescreen,
                     Row::DrawDistance,
                     Row::Vsync,
@@ -726,6 +728,7 @@ impl Window {
             self.focused(Row::Display),
             self.focused(Row::Shader),
             self.focused(Row::Scaler),
+            self.focused(Row::Fullscreen),
             self.focused(Row::Widescreen),
             self.focused(Row::DrawDistance),
             self.focused(Row::Vsync),
@@ -755,26 +758,29 @@ impl Window {
             }));
         }
 
-        // Two pairs of switches: the shape of the picture, then its motion.
+        // Five switches in two columns: window vs fullscreen, shape of the picture, then motion.
         ui.add_space(4.0);
         let p = &mut self.form.picture;
-        let mut cells = [None; 4];
+        let mut cells = [None; 5];
         ui.columns(2, |cols| {
-            cells[0] = toggle_cell(&mut cols[0], "widescreen", &mut p.widescreen, focus[4]);
-            cells[1] = toggle_cell(
-                &mut cols[1],
-                "extended_draw_distance",
-                &mut p.extended_draw_distance,
-                focus[5],
-            );
+            cells[0] = toggle_cell(&mut cols[0], "fullscreen", &mut p.fullscreen, focus[4]);
+            cells[1] = toggle_cell(&mut cols[1], "widescreen", &mut p.widescreen, focus[5]);
         });
         ui.columns(2, |cols| {
-            cells[2] = toggle_cell(&mut cols[0], "vsync", &mut p.vsync, focus[6]);
-            cells[3] = toggle_cell(
-                &mut cols[1],
+            cells[2] = toggle_cell(
+                &mut cols[0],
+                "extended_draw_distance",
+                &mut p.extended_draw_distance,
+                focus[6],
+            );
+            cells[3] = toggle_cell(&mut cols[1], "vsync", &mut p.vsync, focus[7]);
+        });
+        ui.columns(2, |cols| {
+            cells[4] = toggle_cell(
+                &mut cols[0],
                 "frame_generation",
                 &mut p.frame_generation,
-                focus[7],
+                focus[8],
             );
         });
         help = help.or(cells.into_iter().flatten().next());
@@ -1017,6 +1023,7 @@ impl Window {
                 self.form.scaler = step(&Scaler::ALL, self.form.scaler, dir);
                 picture_changed = false;
             }
+            Row::Fullscreen => p.fullscreen = !p.fullscreen,
             Row::Widescreen => p.widescreen = !p.widescreen,
             Row::DrawDistance => p.extended_draw_distance = !p.extended_draw_distance,
             Row::Vsync => p.vsync = !p.vsync,
@@ -1444,6 +1451,7 @@ mod tests {
                     "Display",
                     "Shader / Upscaler",
                     "Scaler",
+                    "Fullscreen",
                     "Widescreen",
                     "Extended draw distance",
                     "Vsync",
@@ -1657,16 +1665,16 @@ mod tests {
 
     #[test]
     fn a_saved_value_outside_the_chips_is_shown_and_kept() {
-        let mut ui = open("deadzone = 12\nresolution = 2560x1440\n", false, "custom");
+        let mut ui = open("deadzone = 12\nresolution = 3440x1440\n", false, "custom");
         install_screamer2(ui.state_mut());
         ui.run();
         tab(&mut ui, "Controls");
         assert!(testing::checked(&ui.get_by_label("12%")));
         tab(&mut ui, "Picture");
-        assert!(testing::checked(&ui.get_by_label("2560×1440")));
+        assert!(testing::checked(&ui.get_by_label("3440×1440")));
         play(&mut ui);
         let s = saved(&ui);
-        assert_eq!((s.deadzone, s.resolution), (Some(12), Some((2560, 1440))));
+        assert_eq!((s.deadzone, s.resolution), (Some(12), Some((3440, 1440))));
     }
 
     #[test]
@@ -1676,8 +1684,8 @@ mod tests {
         let w = ui.state_mut();
         w.handle_pad_action(Nav::NextTab, &ctx);
         assert_eq!(w.tab, Tab::Picture);
-        // Renderer, Display, Shader, then the four switches.
-        for _ in 0..6 {
+        // Renderer, Display, Shader, then the five switches.
+        for _ in 0..7 {
             w.handle_pad_action(Nav::Down, &ctx);
         }
         assert!(w.focused(Row::FrameGeneration));

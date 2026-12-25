@@ -711,6 +711,9 @@ fn launch_game(settings: &Settings, says: Audience) -> Result<ExitCode, String> 
     if let Some(warning) = warning {
         warn(&warning);
         settings.resolution = race;
+        if race == Some(config::FULLSCREEN) {
+            settings.fullscreen = Some(true);
+        }
     }
     let settings = &settings;
 

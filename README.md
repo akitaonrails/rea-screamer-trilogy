@@ -92,10 +92,12 @@ chmod +x ScreamerLauncher-v<version>-x86_64.AppImage
 ./ScreamerLauncher-v<version>-x86_64.AppImage
 ```
 
-It contains the launcher, its DOSBox and the libraries they need. If
-[gamescope](https://github.com/ValveSoftware/gamescope) is installed, the
-game runs in it at the size you chose, scaled to the screen; otherwise in a
-plain DOSBox window.
+It contains the launcher, its DOSBox and the libraries they need. By
+default the game opens in a resizable desktop window at the size chosen in
+**Picture → Display** (`4:3`, `720p`, `900p`, `1080p`, `1440p` or `4K`, and
+`Alt+Enter` toggles fullscreen at any time). Turn **Fullscreen** on in the
+Picture tab to fill the screen (using
+[gamescope](https://github.com/ValveSoftware/gamescope) when installed).
 
 ### Linux: zip
 
@@ -124,9 +126,10 @@ Later starts copy only what changed.
 - **Play**: the game, your game folder, the look and where your saves are
   kept.
 - **Picture**: which of the game's graphics programs runs (Auto picks the
-  best one the game has), the window size, the shader, and switches for
-  widescreen, draw distance, vsync and frame generation. A board under the
-  settings explains the one you point at.
+  best one the game has), the window size (from `4:3 1280×960` up to `1440p`
+  and `4K`), the shader, and switches for fullscreen, widescreen, draw
+  distance, vsync and frame generation. A board under the settings explains
+  the one you point at.
 - **Controls**: the gamepad, its deadzone and rumble.
 - **Buttons**: the button layout (Original, Modern or your own) and the
   button for each action.
@@ -188,7 +191,8 @@ option, commented out.
 | `dosbox` / `--dosbox` | (file and flag only) | a dosbox-staging program | the bundled one | Runs the game with another dosbox-staging (any other DOSBox is refused). |
 | `look` / `--look` | Play: Look | `original`, `enhanced`, `steam_deck` | none (the first run saves the recommended one) | Sets every picture option below at once, as the look cards do. Picture options set after it win; `--look` replaces the saved picture for one run. |
 | `renderer` / `--renderer` | Picture: Renderer | `auto`, `3dfx`, `svga16`, `svga8`, `vga` | `auto` | Which of the game's graphics programs runs; Auto picks the best one the game has. |
-| `resolution` / `--resolution` | Picture: Display | `WIDTHxHEIGHT`, `fullscreen`, `original` (4:3, 1280×960) | 1920×1080 | The window size. |
+| `resolution` / `--resolution` | Picture: Display | `WIDTHxHEIGHT`, `original` (4:3, 1280×960), or legacy `fullscreen` | 1920×1080 | The window size (`1440p` and `4K` included in the window; DOSBox's window can also be resized by dragging its border). On Linux with Fullscreen on, gamescope scales this size to the screen. |
+| `fullscreen` / `--fullscreen` | Picture: Fullscreen | `on`, `off` | `off` | Fills the screen, or plays in a resizable window on the desktop (`Alt+Enter` also toggles fullscreen in-game). |
 | `texture_filter` / `--texture-filter` | Picture: Shader / Upscaler | `original` (CRT), `fsr`, `sharp`, `smooth` | `sharp` | How the picture is enlarged: CRT look, FSR, crisp pixels or smooth. |
 | `widescreen` / `--widescreen` | Picture: Widescreen | `on`, `off` | `on` | On a 16:9 screen, shows more to the sides instead of stretching. |
 | `extended_draw_distance` / `--extended-draw-distance` | Picture: Extended draw distance | `on`, `off` | `on` | Scenery and cars appear farther ahead, so less pops in. |

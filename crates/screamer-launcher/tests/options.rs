@@ -236,23 +236,42 @@ fn renderer_picks_the_executable() {
 }
 
 #[test]
-fn resolution_sizes_the_dosbox_window() {
+fn resolution_and_fullscreen_size_the_dosbox_window() {
     both("resolution", "2560x1440", |_, p| {
         assert_eq!(conf_line(p, "windowresolution"), "2560x1440");
         assert_eq!(conf_line(p, "fullscreen"), "false");
         assert_eq!(env(p, "SCREAMER_VOODOO_SCALE"), "2");
     });
+    both("resolution", "3840x2160", |_, p| {
+        assert_eq!(conf_line(p, "windowresolution"), "3840x2160");
+        assert_eq!(conf_line(p, "fullscreen"), "false");
+    });
+    both("fullscreen", "on", |_, p| {
+        assert_eq!(conf_line(p, "fullscreen"), "true");
+    });
+    both("fullscreen", "off", |_, p| {
+        assert_eq!(conf_line(p, "fullscreen"), "false");
+    });
+    // Legacy `resolution = fullscreen` continues to turn fullscreen on, and
+    // a later `--fullscreen off` returns to windowed 1080p.
     both("resolution", "fullscreen", |_, p| {
         assert_eq!(conf_line(p, "fullscreen"), "true");
     });
+    let overridden =
+        file("resolution = fullscreen\n").merged(args(&["--fullscreen", "off"]).unwrap());
+    let p = plan(&overridden);
+    assert_eq!(conf_line(&p, "fullscreen"), "false");
+    assert_eq!(conf_line(&p, "windowresolution"), "1920x1080");
+
     both("resolution", "original", |_, p| {
         assert_eq!(conf_line(p, "fullscreen"), "false");
         // The original 4:3 window; the Voodoo renders at its own 640×480.
         assert_eq!(env(p, "SCREAMER_VOODOO_SCALE"), "1");
     });
-    // Unset: 1080p.
+    // Unset: 1080p window.
     let p = plan(&Settings::default());
     assert_eq!(conf_line(&p, "windowresolution"), "1920x1080");
+    assert_eq!(conf_line(&p, "fullscreen"), "false");
 }
 
 #[test]

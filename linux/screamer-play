@@ -49,11 +49,16 @@ REA_GAMESCOPE_OUTPUT=0
 REA_DEFAULT_SCALER=fsr
 REA_FULLSCREEN_SIZE=screen
 REA_SCREEN=${SCREAMER_SCREEN:-}
+# Windowed by default (fullscreen = off): skip gamescope so DOSBox opens a
+# resizable desktop window; use gamescope only when fullscreen = on (or legacy
+# resolution = fullscreen / full / desktop).
+REA_WINDOWED_KEY=fullscreen
+REA_WINDOWED_VALUES="off false no 0"
 # DOSBox finds the pads itself; no SDL variables are added.
 REA_SDL_ENV=
-# `--play --scaler pixel --resolution 1280x720`: gamescope uses them for
-# that run only (launcher.cfg is not changed); the launcher gets them too.
-REA_HELPER_KEYS="scaler resolution"
+# `--play --scaler pixel --resolution 1280x720 --fullscreen on`: gamescope uses
+# them for that run only (launcher.cfg is not changed); the launcher gets them too.
+REA_HELPER_KEYS="scaler resolution fullscreen"
 # The gamescope size each look gives (`--look` / `look =`), as the launcher
 # resolves it: the run's --resolution, its --look, the file's resolution,
 # its look. Original's 4:3 window runs in 1920x1080, like resolution =
@@ -63,6 +68,20 @@ REA_FLAG_SWITCHES="--no-window --settings --linux --check --controllers --help"
 # The game run says it was started here (--linux), so the launcher shows a
 # Play-time error in a window: the player is watching, not a script.
 REA_PLAY_ARGS="--no-window --linux"
+
+# Match ScreamerLauncher's default: when `fullscreen` is unset in both CLI
+# flags and launcher.cfg, play in a window unless `resolution` explicitly asks
+# for legacy `fullscreen` / `full` / `desktop`.
+rea_hook_before_start() {
+  _sc_fs=$(rea_get_value fullscreen | tr -d ' \t\r')
+  if [ -z "$_sc_fs" ]; then
+    case $(rea_resolution_value) in
+      fullscreen|full|desktop) ;;
+      *) REA_ONE_RUN="${REA_ONE_RUN:+$REA_ONE_RUN
+}fullscreen=off" ;;
+    esac
+  fi
+}
 
 rea_hook_command() {
   case "${1:-}" in

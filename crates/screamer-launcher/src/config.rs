@@ -30,6 +30,7 @@ pub struct Settings {
     pub dosbox: Option<PathBuf>,
     pub renderer: Option<RendererChoice>,
     pub resolution: Option<(u32, u32)>,
+    pub fullscreen: Option<bool>,
     pub widescreen: Option<bool>,
     pub extended_draw_distance: Option<bool>,
     pub frame_generation: Option<bool>,
@@ -306,9 +307,16 @@ pub const OPTIONS: &[OptionSpec] = &[
         "resolution",
         SIZES,
         "Display",
-        "Window size (WIDTHxHEIGHT), fullscreen, or original for the 4:3 1280×960 window.",
+        "Window size (WIDTHxHEIGHT), or original for the 4:3 1280×960 window. On Linux with Fullscreen on, gamescope scales this size to the screen.",
     )
     .with_example("1920x1080"),
+    OptionSpec::new(
+        "fullscreen",
+        Kind::Toggle,
+        "Fullscreen",
+        "Fills the screen. Off plays in a resizable window on the desktop.",
+    )
+    .with_example("off"),
     OptionSpec::new(
         "widescreen",
         Kind::Toggle,
@@ -377,7 +385,7 @@ pub const OPTIONS: &[OptionSpec] = &[
         "scaler",
         Kind::Choice(SCALERS),
         "Scaler",
-        "Linux: how gamescope enlarges the game to the screen (read by screamer-play).",
+        "Linux (Fullscreen): how gamescope enlarges the game to the screen (read by screamer-play).",
     )
     .helper_owned()
     .with_example("fsr"),
@@ -547,12 +555,19 @@ impl Settings {
             ("runtime", Value::Text(t)) => self.runtime = path(t),
             ("dosbox", Value::Text(t)) => self.dosbox = path(t),
             ("renderer", Value::Choice(v)) => self.renderer = RendererChoice::parse(v),
-            ("resolution", Value::Size(r)) => {
-                self.resolution = Some(match r {
-                    Resolution::Original => ORIGINAL,
-                    Resolution::Fullscreen => FULLSCREEN,
-                    Resolution::Size(w, h) => (w, h),
-                })
+            ("resolution", Value::Size(r)) => match r {
+                Resolution::Original => self.resolution = Some(ORIGINAL),
+                Resolution::Fullscreen => {
+                    self.resolution = Some(FULLSCREEN);
+                    self.fullscreen = Some(true);
+                }
+                Resolution::Size(w, h) => self.resolution = Some((w, h)),
+            },
+            ("fullscreen", Value::Toggle(on)) => {
+                self.fullscreen = Some(on);
+                if !on && self.resolution == Some(FULLSCREEN) {
+                    self.resolution = None;
+                }
             }
             ("widescreen", Value::Toggle(on)) => self.widescreen = Some(on),
             ("extended_draw_distance", Value::Toggle(on)) => self.extended_draw_distance = Some(on),
@@ -577,6 +592,7 @@ impl Settings {
     fn clear_picture(&mut self) {
         self.renderer = None;
         self.resolution = None;
+        self.fullscreen = None;
         self.widescreen = None;
         self.extended_draw_distance = None;
         self.frame_generation = None;
@@ -590,6 +606,13 @@ impl Settings {
         if over.look.is_some() {
             self.clear_picture();
         }
+        let resolution = over.resolution.or(self.resolution);
+        let fullscreen = over.fullscreen.or(self.fullscreen);
+        let resolution = if fullscreen == Some(false) && resolution == Some(FULLSCREEN) {
+            None
+        } else {
+            resolution
+        };
         Settings {
             which: over.which.or(self.which),
             look: over.look.or(self.look),
@@ -598,7 +621,8 @@ impl Settings {
             saves: over.saves.or(self.saves),
             dosbox: over.dosbox.or(self.dosbox),
             renderer: over.renderer.or(self.renderer),
-            resolution: over.resolution.or(self.resolution),
+            resolution,
+            fullscreen,
             widescreen: over.widescreen.or(self.widescreen),
             extended_draw_distance: over.extended_draw_distance.or(self.extended_draw_distance),
             frame_generation: over.frame_generation.or(self.frame_generation),
@@ -622,6 +646,7 @@ impl Settings {
         self.resolution = self
             .resolution
             .or(Some(picture.resolution.unwrap_or(ORIGINAL)));
+        self.fullscreen = self.fullscreen.or(Some(picture.fullscreen));
         self.widescreen = self.widescreen.or(Some(picture.widescreen));
         self.extended_draw_distance = self
             .extended_draw_distance
@@ -654,6 +679,11 @@ impl Settings {
             Some(r) => Some(r),
             None => Some((1920, 1080)),
         }
+    }
+
+    pub fn fullscreen_enabled(&self) -> bool {
+        self.fullscreen
+            .unwrap_or(self.resolution == Some(FULLSCREEN))
     }
 
     pub fn widescreen_enabled(&self) -> bool {
@@ -763,6 +793,7 @@ pub fn cfg_value(s: &Settings, key: &str) -> Option<String> {
             FULLSCREEN => "fullscreen".to_string(),
             (w, h) => format!("{w}x{h}"),
         }),
+        "fullscreen" => toggle(s.fullscreen),
         "widescreen" => toggle(s.widescreen),
         "extended_draw_distance" => toggle(s.extended_draw_distance),
         "frame_generation" => toggle(s.frame_generation),

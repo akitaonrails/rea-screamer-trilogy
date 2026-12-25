@@ -889,7 +889,7 @@ pub fn plan(
     gpu: Gpu,
 ) -> LaunchPlan {
     let race_res = settings.race_resolution();
-    let fullscreen = race_res == Some(crate::config::FULLSCREEN);
+    let fullscreen = settings.fullscreen_enabled();
     let res = match race_res {
         None | Some(crate::config::FULLSCREEN) => (1280, 960),
         Some(wh) => wh,
@@ -1523,10 +1523,9 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!(
-            "screamer-launcher-test-{}-{name}",
-            std::process::id()
-        ));
+        let base = std::env::temp_dir().join("screamer-launcher-tests");
+        let _ = fs::create_dir_all(&base);
+        let p = base.join(format!("{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         p
     }
