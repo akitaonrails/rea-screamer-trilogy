@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-25
+
 ### Added
 
 - Added a **Fullscreen** switch (`fullscreen` / `--fullscreen`, default
